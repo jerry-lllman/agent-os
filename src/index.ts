@@ -3,6 +3,7 @@ import { Bot, startBot } from "./im/lark";
 import { extractResourceKeys, resolveMentions } from "./im/message-parser";
 import { join } from "node:path";
 import { buildTaskCard, ThrottledCardUpdater } from "./im/card";
+import { SessionManager } from "./core/session-manager";
 
 const appId = process.env.BOT_A_APP_ID;
 const appSecret = process.env.BOT_A_APP_SECRET;
@@ -13,6 +14,8 @@ if (!appId || !appSecret) {
 }
 
 console.log("🌟 Agent OS 已启动，正在与飞书建立长连接...");
+
+const sessions = new SessionManager();
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -66,11 +69,19 @@ async function runCardDemo(
   console.log("✅ [卡片] 任务完成");
 }
 
+function markSessionIdle(sessionId: string): void {
+  if (sessions.get(sessionId)?.status !== "active") return;
+  sessions.transition(sessionId, "idle");
+  console.log(`[会话] id=${sessionId} status=idle`);
+}
+
 startBot({
   appId,
   appSecret,
   onMessage: async (msg, bot) => {
     const resolved = resolveMentions(msg.text, msg.mentions);
+    const hasThread = !!msg.threadId || !!msg.rootId;
+    const { session, isNew } = sessions.resolve(msg);
     console.log(
       `🌟 [收到] chat=${msg.chatId} threadId=${msg.threadId} rootId=${msg.rootId} sender=${msg.senderOpenId} `,
     );
@@ -79,6 +90,29 @@ startBot({
     console.log(
       `🌟  mentions: ${msg.mentions.map((m) => `${m.key}=${m.name}(${m.openId})`).join(", ") || "(无)"}`,
     );
+    console.log(
+      `  [会话] ${isNew ? "新建" : "复用"} id=${session.id} status=${session.status}`,
+    );
+
+    if (session.status === "closed") {
+      await bot.reply(
+        msg.messageId,
+        "这个话题的会话已经关闭，请新开一个话题继续。",
+        hasThread,
+      );
+      return;
+    }
+
+    if (session.status === "active") {
+      await bot.reply(
+        msg.messageId,
+        "当前会话还在执行，请等任务结束后再追问。",
+        hasThread,
+      );
+      return;
+    }
+
+    sessions.transition(session.id, "active");
 
     // 图片/文件下载
     const resources = extractResourceKeys(msg.messageType, msg.rawContent);
@@ -99,27 +133,38 @@ startBot({
 
     // const replyId = await bot.reply(msg.messageId, `收到：${msg.text}`)
     // 拿到 sender=${msg.senderOpenId} 这个 id 就可以@回复发送者
-    const hasThread = !!msg.threadId || !!msg.rootId;
-    const cardId = await bot.replyCard(
-      msg.messageId,
-      buildTaskCard({
-        title: "Agent OS 模拟任务",
-        status: "running",
-        progress: 0,
-        detail: "正在准备任务环境",
-      }),
-      hasThread,
-    );
+
+    let cardId: string | undefined;
+    try {
+      cardId = await bot.replyCard(
+        msg.messageId,
+        buildTaskCard({
+          title: "Agent OS 模拟任务",
+          status: "running",
+          progress: 0,
+          detail: "正在准备任务环境",
+        }),
+        hasThread,
+      );
+    } catch (error) {
+      markSessionIdle(session.id);
+      throw error;
+    }
 
     if (!cardId) {
       console.error("[卡片] 响应里没有 message_id，无法继续更新");
+      markSessionIdle(session.id);
       return;
     }
     console.log(`🌟 [已回] message_id=${cardId} inThread=${hasThread}`);
 
     // 不使用 await，这样可以让事件回调尽快返回，后续模拟更新在后台继续。
-    void runCardDemo(bot, cardId, resolved).catch((error) => {
-      console.error("[卡片] 演示失败", (error as Error).message);
-    });
+    void runCardDemo(bot, cardId, resolved)
+      .catch((error) => {
+        console.error("[卡片] 演示失败", (error as Error).message);
+      })
+      .finally(() => {
+        markSessionIdle(session.id);
+      });
   },
 });
