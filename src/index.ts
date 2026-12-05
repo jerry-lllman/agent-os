@@ -16,7 +16,9 @@ startBot({
   appSecret,
   onMessage: async (msg, bot) => {
     console.log(`🌟 [收到] chat=${msg.chatId} type=${msg.chatType} sender=${msg.senderOpenId} 内容：${msg.text}`)
-    const replyId = await bot.reply(msg.messageId, `收到：${msg.text}`)
+    // const replyId = await bot.reply(msg.messageId, `收到：${msg.text}`)
+    // 拿到 sender=${msg.senderOpenId} 这个 id 就可以@回复发送者
+    const replyId = await bot.reply(msg.messageId, `<at user_id="${process.env.OWNER_OPEN_ID}"></at> 收到，这条是点名回复`);
     console.log(`🌟 [已回] message_id=${replyId}`)
   }
 })
