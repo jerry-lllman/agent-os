@@ -61,7 +61,7 @@ function resourceExtension(
   contentType: string,
 ): string {
   const original = fileName ? extname(fileName).slice(1).toLowerCase() : "";
-  if (/^[a-z0-9]{1, 10}/.test(original)) return original;
+  if (/^[a-z0-9]{1,10}$/.test(original)) return original;
 
   const mime = contentType.split(";", 1)[0].trim().toLowerCase();
   return CONTENT_TYPE_EXTENSIONS[mime] ?? (type === "image" ? "img" : "bin");
