@@ -15,10 +15,11 @@ startBot({
   appId,
   appSecret,
   onMessage: async (msg, bot) => {
-    console.log(`🌟 [收到] chat=${msg.chatId} type=${msg.chatType} sender=${msg.senderOpenId} 内容：${msg.text}`)
+    console.log(`🌟 [收到] chat=${msg.chatId} threadId=${msg.threadId} rootId=${msg.rootId} sender=${msg.senderOpenId} `)
     // const replyId = await bot.reply(msg.messageId, `收到：${msg.text}`)
     // 拿到 sender=${msg.senderOpenId} 这个 id 就可以@回复发送者
-    const replyId = await bot.reply(msg.messageId, `<at user_id="${process.env.OWNER_OPEN_ID}"></at> 收到，这条是点名回复`);
-    console.log(`🌟 [已回] message_id=${replyId}`)
+    const hasThread = !!msg.threadId || !!msg.rootId
+    const replyId = await bot.reply(msg.messageId, `收到：${msg.text}`, hasThread);
+    console.log(`🌟 [已回] message_id=${replyId} inThread=${hasThread}`)
   }
 })

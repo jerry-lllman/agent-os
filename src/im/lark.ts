@@ -7,6 +7,8 @@ export interface IncomingMessage {
   messageType: string;
   text: string;
   senderOpenId: string;
+  rootId: string;
+  threadId: string;
 }
 
 export interface BotOptions {
@@ -17,7 +19,11 @@ export interface BotOptions {
 
 export interface Bot {
   client: Lark.Client;
-  reply: (messageId: string, text: string) => Promise<string | undefined>;
+  reply: (
+    messageId: string,
+    text: string,
+    replyInThread?: boolean,
+  ) => Promise<string | undefined>;
 }
 
 function extractText(messageType: string, content: string): string {
@@ -43,10 +49,14 @@ export function startBot(opts: BotOptions): Bot {
 
   const bot: Bot = {
     client,
-    async reply(messageId, text) {
+    async reply(messageId, text, replyInThread = false) {
       const res = await client.im.v1.message.reply({
         path: { message_id: messageId },
-        data: { msg_type: "text", content: JSON.stringify({ text }) },
+        data: {
+          msg_type: "text",
+          content: JSON.stringify({ text }),
+          ...(replyInThread ? { reply_in_thread: true } : {}),
+        },
       });
       return res.data?.message_id;
     },
@@ -61,6 +71,8 @@ export function startBot(opts: BotOptions): Bot {
         messageType: m.message_type,
         text: extractText(m.message_type, m.content),
         senderOpenId: data.sender.sender_id?.open_id ?? "",
+        rootId: m.root_id ?? "",
+        threadId: m.thread_id ?? "",
       };
       await onMessage(msg, bot);
     },
