@@ -112,6 +112,7 @@ export function startBot(opts: BotOptions): Bot {
       return res.data?.message_id;
     },
     async replyCard(messageId, card, replyInThread = false) {
+      // TODO: client.im.v1.message.replyByCard 是否可以代替 reply
       const res = await client.im.v1.message.reply({
         path: { message_id: messageId },
         data: {
