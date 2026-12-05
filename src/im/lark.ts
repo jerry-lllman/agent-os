@@ -1,5 +1,7 @@
 import * as Lark from "@larksuiteoapi/node-sdk";
 import { Mention, parseMentions } from "./message-parser";
+import { extname, join } from "node:path";
+import { mkdir } from "node:fs/promises";
 
 export interface IncomingMessage {
   messageId: string;
@@ -11,6 +13,7 @@ export interface IncomingMessage {
   rootId: string;
   threadId: string;
   mentions: Mention[];
+  rawContent: string;
 }
 
 export interface BotOptions {
@@ -26,6 +29,42 @@ export interface Bot {
     text: string,
     replyInThread?: boolean,
   ) => Promise<string | undefined>;
+  downloadResource: (
+    messageId: string,
+    fileKey: string,
+    type: "image" | "file",
+    saveDir: string,
+    fileName?: string,
+  ) => Promise<string>;
+}
+
+const CONTENT_TYPE_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/bmp": "bmp",
+  "image/x-icon": "ico",
+};
+
+function getHeader(headers: any, name: string): string {
+  const value =
+    typeof headers?.get === "function"
+      ? headers.get(name)
+      : (headers?.[name] ?? headers?.[name.toLowerCase()]);
+  return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
+}
+
+function resourceExtension(
+  type: "image" | "file",
+  fileName: string | undefined,
+  contentType: string,
+): string {
+  const original = fileName ? extname(fileName).slice(1).toLowerCase() : "";
+  if (/^[a-z0-9]{1, 10}/.test(original)) return original;
+
+  const mime = contentType.split(";", 1)[0].trim().toLowerCase();
+  return CONTENT_TYPE_EXTENSIONS[mime] ?? (type === "image" ? "img" : "bin");
 }
 
 function extractText(messageType: string, content: string): string {
@@ -62,7 +101,20 @@ export function startBot(opts: BotOptions): Bot {
       });
       return res.data?.message_id;
     },
+    async downloadResource(messageId, fileKey, type, saveDir, fileName) {
+      const res = await client.im.v1.messageResource.get({
+        path: { message_id: messageId, file_key: fileKey },
+        params: { type },
+      });
+      const contentType = getHeader(res.headers, "content-type");
+      const extension = resourceExtension(type, fileName, contentType);
+      const savePath = join(saveDir, `${fileKey}.${extension}`);
+      await mkdir(saveDir, { recursive: true });
+      await res.writeFile(savePath);
+      return savePath;
+    },
   };
+
   const dispatcher = new Lark.EventDispatcher({}).register({
     "im.message.receive_v1": async (data) => {
       const m = data.message;
@@ -75,7 +127,8 @@ export function startBot(opts: BotOptions): Bot {
         senderOpenId: data.sender.sender_id?.open_id ?? "",
         rootId: m.root_id ?? "",
         threadId: m.thread_id ?? "",
-        mentions: parseMentions(m.mentions)
+        mentions: parseMentions(m.mentions),
+        rawContent: m.content,
       };
       await onMessage(msg, bot);
     },
