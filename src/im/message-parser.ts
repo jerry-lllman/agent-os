@@ -1,3 +1,7 @@
+/**
+ * 消息解析：@提及还原、图片/文件资源提取。
+ */
+
 export interface Mention {
   key: string; // '@_user_1'
   name: string; // 名称。 如 'MyBot'

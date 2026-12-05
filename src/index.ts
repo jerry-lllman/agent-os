@@ -2,6 +2,7 @@ import "dotenv/config";
 import { startBot } from "./im/lark";
 import { extractResourceKeys, resolveMentions } from "./im/message-parser";
 import { join } from "node:path";
+import { buildTaskCard } from "./im/card";
 
 const appId = process.env.BOT_A_APP_ID;
 const appSecret = process.env.BOT_A_APP_SECRET;
@@ -47,9 +48,14 @@ startBot({
     // const replyId = await bot.reply(msg.messageId, `收到：${msg.text}`)
     // 拿到 sender=${msg.senderOpenId} 这个 id 就可以@回复发送者
     const hasThread = !!msg.threadId || !!msg.rootId;
-    const replyId = await bot.reply(
+    const replyId = await bot.replyCard(
       msg.messageId,
-      `收到：${resolved}`,
+      buildTaskCard({
+        title: "Agent OS 模拟任务",
+        status: "running",
+        progress: 0,
+        detail: "正在准备任务环境",
+      }),
       hasThread,
     );
     console.log(`🌟 [已回] message_id=${replyId} inThread=${hasThread}`);

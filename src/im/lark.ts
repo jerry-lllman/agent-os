@@ -1,7 +1,11 @@
+/**
+ * 飞书接入：WS 长连接收消息 + REST 回消息
+ */
 import * as Lark from "@larksuiteoapi/node-sdk";
 import { Mention, parseMentions } from "./message-parser";
 import { extname, join } from "node:path";
 import { mkdir } from "node:fs/promises";
+import { CardJson } from "./card";
 
 export interface IncomingMessage {
   messageId: string;
@@ -27,6 +31,11 @@ export interface Bot {
   reply: (
     messageId: string,
     text: string,
+    replyInThread?: boolean,
+  ) => Promise<string | undefined>;
+  replyCard: (
+    messageId: string,
+    card: CardJson,
     replyInThread?: boolean,
   ) => Promise<string | undefined>;
   downloadResource: (
@@ -96,6 +105,17 @@ export function startBot(opts: BotOptions): Bot {
         data: {
           msg_type: "text",
           content: JSON.stringify({ text }),
+          ...(replyInThread ? { reply_in_thread: true } : {}),
+        },
+      });
+      return res.data?.message_id;
+    },
+    async replyCard(messageId, card, replyInThread = false) {
+      const res = await client.im.v1.message.reply({
+        path: { message_id: messageId },
+        data: {
+          msg_type: "interactive",
+          content: JSON.stringify(card),
           ...(replyInThread ? { reply_in_thread: true } : {}),
         },
       });
