@@ -48,7 +48,7 @@ startBot({
     // const replyId = await bot.reply(msg.messageId, `收到：${msg.text}`)
     // 拿到 sender=${msg.senderOpenId} 这个 id 就可以@回复发送者
     const hasThread = !!msg.threadId || !!msg.rootId;
-    const replyId = await bot.replyCard(
+    const cardId = await bot.replyCard(
       msg.messageId,
       buildTaskCard({
         title: "Agent OS 模拟任务",
@@ -58,6 +58,24 @@ startBot({
       }),
       hasThread,
     );
-    console.log(`🌟 [已回] message_id=${replyId} inThread=${hasThread}`);
+
+    if (!cardId) {
+      console.error("[卡片] 响应里没有 message_id，无法继续更新");
+      return;
+    }
+
+    setTimeout(() => {
+      void bot.updateCard(
+        cardId,
+        buildTaskCard({
+          title: "Agent OS 模拟任务",
+          status: "success",
+          progress: 100,
+          detail: "模拟任务已完成",
+        }),
+      );
+    }, 3_000);
+
+    console.log(`🌟 [已回] message_id=${cardId} inThread=${hasThread}`);
   },
 });
