@@ -26,7 +26,7 @@ function extractText(messageType: string, content: string): string {
     return parsed.text ?? "";
   }
   if (messageType === "post") {
-    const paragraphs: any[][] = parsed.contnet ?? [];
+    const paragraphs: any[][] = parsed.content ?? [];
     return paragraphs
       .flat()
       .filter((el) => el.tag === "text")
