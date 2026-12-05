@@ -1,4 +1,5 @@
 import * as Lark from "@larksuiteoapi/node-sdk";
+import { Mention, parseMentions } from "./message-parser";
 
 export interface IncomingMessage {
   messageId: string;
@@ -9,6 +10,7 @@ export interface IncomingMessage {
   senderOpenId: string;
   rootId: string;
   threadId: string;
+  mentions: Mention[];
 }
 
 export interface BotOptions {
@@ -73,6 +75,7 @@ export function startBot(opts: BotOptions): Bot {
         senderOpenId: data.sender.sender_id?.open_id ?? "",
         rootId: m.root_id ?? "",
         threadId: m.thread_id ?? "",
+        mentions: parseMentions(m.mentions)
       };
       await onMessage(msg, bot);
     },
