@@ -1,10 +1,14 @@
+/**
+ * Agent OS 入口。
+ * 当前阶段：一个话题对应一个内存会话。
+ */
 import "dotenv/config";
-import { Bot, startBot } from "./im/lark";
-import { extractResourceKeys, resolveMentions } from "./im/message-parser";
 import { join } from "node:path";
-import { buildTaskCard, ThrottledCardUpdater } from "./im/card";
-import { Session, SessionManager } from "./core/session-manager";
-import { parseCommand } from "./core/command-parser";
+import { startBot, type Bot } from "./im/lark.js";
+import { buildTaskCard, ThrottledCardUpdater } from "./im/card.js";
+import { resolveMentions, extractResourceKeys } from "./im/message-parser.js";
+import { parseCommand } from "./core/command-parser.js";
+import { SessionManager, type Session } from "./core/session-manager.js";
 
 const appId = process.env.BOT_A_APP_ID;
 const appSecret = process.env.BOT_A_APP_SECRET;
@@ -17,8 +21,23 @@ if (!appId || !appSecret) {
 console.log("🌟 Agent OS 已启动，正在与飞书建立长连接...");
 
 const sessions = new SessionManager();
+const activeRuns = new Map<string, AbortController>();
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+function wait(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", stopWaiting);
+      resolve(true);
+    }, ms);
+    const stopWaiting = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    signal.addEventListener("abort", stopWaiting, { once: true });
+  });
+}
 
 const DEMO_STEPS = [
   "读取项目结构",
@@ -35,6 +54,7 @@ async function runCardDemo(
   bot: Bot,
   cardId: string,
   resolved: string,
+  signal: AbortSignal,
 ): Promise<void> {
   const activities: string[] = [];
   const updater = new ThrottledCardUpdater(async (card) => {
@@ -43,7 +63,11 @@ async function runCardDemo(
   });
 
   for (const [index, step] of DEMO_STEPS.entries()) {
-    await sleep(700);
+    if (!(await wait(700, signal))) {
+      await updater.cancel();
+      console.log("[卡片] 任务已取消");
+      return;
+    }
     activities.push(step);
     const progress = Math.round(((index + 1) / DEMO_STEPS.length) * 90);
     console.log(`🌟 [进度] ${progress}% ${step}`);
@@ -70,12 +94,12 @@ async function runCardDemo(
   console.log("✅ [卡片] 任务完成");
 }
 
-const STATUS_LABELS: Record<Session['status'], string> = {
-  creating: '创建中',
-  active: '执行中',
-  idle: '空闲',
-  closed: '已关闭'
-}
+const STATUS_LABELS: Record<Session["status"], string> = {
+  creating: "创建中",
+  active: "执行中",
+  idle: "空闲",
+  closed: "已关闭",
+};
 
 function formatSessionStatus(session: Session): string {
   return [
@@ -83,8 +107,8 @@ function formatSessionStatus(session: Session): string {
     `状态：${STATUS_LABELS[session.status]}`,
     `执行引擎：${session.cliId}`,
     `话题：${session.threadId}`,
-    `更新时间：${session.updatedAt}`
-    ].join('\n')
+    `更新时间：${session.updatedAt}`,
+  ].join("\n");
 }
 
 function markSessionIdle(sessionId: string): void {
@@ -101,7 +125,7 @@ startBot({
     const hasThread = !!msg.threadId || !!msg.rootId;
     const { session, isNew } = sessions.resolve(msg);
     console.log(
-      `🌟 [收到] chat=${msg.chatId} threadId=${msg.threadId} rootId=${msg.rootId} sender=${msg.senderOpenId} `,
+      `🌟 [收到] chat=${msg.chatId} threadId=${msg.threadId} rootId=${msg.rootId} sender=${msg.senderOpenId}`,
     );
     console.log(`🌟 原文：${msg.text}`);
     console.log(`🌟 还原：${resolved}`);
@@ -112,30 +136,31 @@ startBot({
       `  [会话] ${isNew ? "新建" : "复用"} id=${session.id} status=${session.status}`,
     );
 
-    const command = parseCommand(resolved)
-
-    if (command?.name === 'help') {
+    const command = parseCommand(resolved);
+    if (command?.name === "help") {
       await bot.reply(
         msg.messageId,
-        ['/status 查看当前会话', '/close 关闭当前会话', '/help 查看命令'].join('\n'),
-        hasThread
-      )
-      return
+        ["/status 查看当前会话", "/close 关闭当前会话", "/help 查看命令"].join(
+          "\n",
+        ),
+        hasThread,
+      );
+      return;
     }
-
-    if (command?.name === 'status') {
-      await bot.reply(msg.messageId, formatSessionStatus(session), hasThread)
-      return
+    if (command?.name === "status") {
+      await bot.reply(msg.messageId, formatSessionStatus(session), hasThread);
+      return;
     }
-
-    if (command?.name === 'close') {
-      if (session.status !== 'closed') sessions.transition(session.id, 'closed')
+    if (command?.name === "close") {
+      activeRuns.get(session.id)?.abort();
+      if (session.status !== "closed")
+        sessions.transition(session.id, "closed");
       await bot.reply(
         msg.messageId,
-        '当前会话已关闭，如需继续使用请新开话题',
-        hasThread
-      )
-      return
+        "当前会话已关闭。需要继续时，请新开一个话题。",
+        hasThread,
+      );
+      return;
     }
 
     if (session.status === "closed") {
@@ -146,7 +171,6 @@ startBot({
       );
       return;
     }
-
     if (session.status === "active") {
       await bot.reply(
         msg.messageId,
@@ -157,6 +181,8 @@ startBot({
     }
 
     sessions.transition(session.id, "active");
+    const run = new AbortController();
+    activeRuns.set(session.id, run);
 
     // 图片/文件下载
     const resources = extractResourceKeys(msg.messageType, msg.rawContent);
@@ -169,15 +195,13 @@ startBot({
           join("data", "downloads"),
           res.fileName,
         );
-        console.log(`   [下载] ${res.type} -> ${savePath}`);
+        console.log(`  [下载] ${res.type} → ${savePath}`);
       } catch (e) {
-        console.error(`   [下载失败] ${res.key}:`, (e as Error).message);
+        console.error(`  [下载失败] ${res.key}:`, (e as Error).message);
       }
     }
 
-    // const replyId = await bot.reply(msg.messageId, `收到：${msg.text}`)
-    // 拿到 sender=${msg.senderOpenId} 这个 id 就可以@回复发送者
-
+    // 先回复一张卡片，后续更新复用同一个 message_id。
     let cardId: string | undefined;
     try {
       cardId = await bot.replyCard(
@@ -191,23 +215,26 @@ startBot({
         hasThread,
       );
     } catch (error) {
+      if (activeRuns.get(session.id) === run) activeRuns.delete(session.id);
       markSessionIdle(session.id);
       throw error;
     }
 
     if (!cardId) {
       console.error("[卡片] 响应里没有 message_id，无法继续更新");
+      if (activeRuns.get(session.id) === run) activeRuns.delete(session.id);
       markSessionIdle(session.id);
       return;
     }
-    console.log(`🌟 [已回] message_id=${cardId} inThread=${hasThread}`);
+    console.log(`[卡片] 已发送 message_id=${cardId} inThread=${hasThread}`);
 
     // 不使用 await，这样可以让事件回调尽快返回，后续模拟更新在后台继续。
-    void runCardDemo(bot, cardId, resolved)
+    void runCardDemo(bot, cardId, resolved, run.signal)
       .catch((error) => {
-        console.error("[卡片] 演示失败", (error as Error).message);
+        console.error("[卡片] 演示失败:", (error as Error).message);
       })
       .finally(() => {
+        if (activeRuns.get(session.id) === run) activeRuns.delete(session.id);
         markSessionIdle(session.id);
       });
   },
