@@ -13,3 +13,5 @@ pnpm dev (tsx watch) / pnpm start / pnpm build
 - 凭证只放 .env（已.gitignore），绝不硬编码、绝不提交
 
 ## 错题本
+
+- commit 代码时，遇到拼写错误时可以直接修改跟随 commit，遇到代码有缺陷可以先跟用户确认，由用户决定是否修改以后再 commit

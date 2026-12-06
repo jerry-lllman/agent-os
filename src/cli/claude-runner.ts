@@ -16,6 +16,7 @@ interface ClaudeResultEvent {
   type: 'result'
   is_error?: boolean
   result?: string
+  /** Claude Code 的会话 ID */
   session_id?: string
 }
 

@@ -162,7 +162,7 @@ startBot({
       cardId = await bot.replyCard(
         msg.messageId,
         buildTaskCard({
-          title: "CLaude Code 任务",
+          title: "Claude Code 任务",
           status: "running",
           progress: 0,
           detail: "正在启用执行引擎",
@@ -188,21 +188,55 @@ startBot({
       promptText +=
         `\n\n【用户上传的附件/图片】\n` +
         downloadedFiles.map((p) => `- ${p}`).join("\n") +
-        "\n请直接从上述本地路径读取并分析。";
+        `\n请直接从上述本地路径读取并分析。`;
     }
 
-    void executeCli(promptText, run.signal).then(async (result) => {
-      await bot.updateCard(
-        cardId,
-        buildTaskCard({
-          title: "Claude Code 任务",
-          status: "success",
-          progress: 100,
-          detail: "执行完成",
-        }),
-      );
-      await bot.reply(msg.messageId, result.answer, hasThread);
-      console.log(`[CLI] 完成 session_id=${result.sessionId ?? "（无）"}`);
-    });
+    void executeCli(promptText, run.signal)
+      .then(async (result) => {
+        await bot.updateCard(
+          cardId,
+          buildTaskCard({
+            title: "Claude Code 任务",
+            status: "success",
+            progress: 100,
+            detail: "执行完成",
+          }),
+        );
+        await bot.reply(msg.messageId, result.answer, hasThread);
+        console.log(`[CLI] 完成 session_id=${result.sessionId ?? "(无)"}`);
+      })
+      .catch(async (error) => {
+        if (run.signal.aborted) {
+          console.log("[CLI] 任务已取消");
+          return;
+        }
+        const message = (error as Error).message;
+        console.error("[CLI] 执行失败:", message);
+        await bot.updateCard(
+          cardId,
+          buildTaskCard({
+            title: "Claude Code 任务",
+            status: "failed",
+            progress: 0,
+            detail: message,
+          }),
+        );
+        await bot.reply(
+          msg.messageId,
+          `Claude Code 执行失败：${message}`,
+          hasThread,
+        );
+      })
+      .finally(async () => {
+        if (activeRuns.get(session.id) === run) activeRuns.delete(session.id);
+        try {
+          await markSessionIdle(session.id);
+        } catch (error) {
+          console.error("[会话] 保存空闲状态失败:", (error as Error).message);
+        }
+      })
+      .catch((error) => {
+        console.error("[任务] 回传或收尾失败:", (error as Error).message);
+      });
   },
 });
