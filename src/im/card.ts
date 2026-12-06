@@ -33,14 +33,14 @@ export function buildTaskCard(options: TaskCardOptions): CardJson {
   const style = STATUS_STYLE[options.status];
   const activities = options.activities ?? [];
   const activityText = activities.length
-    ? `\n\n**最新进展**\n${activities.map((item) => `- ${item}`).join("\n")}`
+    ? `\n\n**最近进展**\n${activities.map((item) => `- ${item}`).join("\n")}`
     : "";
 
   return {
     schema: "2.0",
     config: {
       update_multi: true,
-      summary: { content: `${options.title}: ${style.label}` },
+      summary: { content: `${options.title}：${style.label}` },
     },
     header: {
       template: style.template,
@@ -73,7 +73,7 @@ export function buildTaskCard(options: TaskCardOptions): CardJson {
 
 type UpdateCard = (card: CardJson) => Promise<void>;
 
-/** 两秒窗口内无论 push 多少次，只提交最新的一张卡片 */
+/** 两秒窗口内无论 push 多少次，只提交最新的一张卡片。 */
 export class ThrottledCardUpdater {
   private pendingCard: CardJson | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -102,12 +102,12 @@ export class ThrottledCardUpdater {
   }
 
   async cancel(): Promise<void> {
-    if (this.closed) return
-    this.closed = true
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = undefined
-    this.pendingCard = undefined
-    await this.updateChain
+    if (this.closed) return;
+    this.closed = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.pendingCard = undefined;
+    await this.updateChain;
   }
 
   private schedule(): void {

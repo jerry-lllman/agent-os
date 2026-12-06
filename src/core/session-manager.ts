@@ -1,25 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { SessionStore } from "./session-store";
+import type { CliId } from "../cli/types";
+import type { SessionStore } from "./session-store";
 
-export type CliId = "claude";
-
-/**
- * *creating*: 消息刚创建还未执行
- * *active*: 任务正在运行
- * *idle*: 上一轮已结束，可以接收追问
- * *closed*: 会话已结束，同一话题不再接任务
- */
 export type SessionStatus = "creating" | "active" | "idle" | "closed";
 
 export interface Session {
-  /** Agent OS 的会话 ID，由 Node.js 的 randomUUID() 生成 */
   id: string;
-  /** 飞书话题 */
   threadId: string;
-  /** 群聊范围 */
   chatId: string;
-  /** 记录交给哪个执行引擎处理任务，如 Claude Code 等 */
   cliId: CliId;
+  cliSessionId?: string;
   status: SessionStatus;
   createdAt: string;
   updatedAt: string;
@@ -43,9 +33,6 @@ export interface SessionManagerOptions {
   store?: SessionStore;
 }
 
-/**
- * 对各个状态的后续状态进行限制
- */
 const ALLOWED_TRANSITIONS: Record<SessionStatus, SessionStatus[]> = {
   creating: ["active", "closed"],
   active: ["idle", "closed"],
@@ -114,7 +101,6 @@ export class SessionManager {
       updatedAt: now,
     };
     this.sessions.set(key, session);
-
     try {
       await this.persist();
     } catch (error) {
@@ -140,6 +126,31 @@ export class SessionManager {
       updatedAt: this.now().toISOString(),
     };
     const key = sessionKey(updated.chatId, updated.threadId);
+    this.sessions.set(key, updated);
+    try {
+      await this.persist();
+    } catch (error) {
+      if (this.sessions.get(key) === updated) this.sessions.set(key, current);
+      throw error;
+    }
+    return updated;
+  }
+
+  async setCliSessionId(
+    sessionId: string,
+    cliSessionId: string,
+  ): Promise<Session> {
+    const current = this.get(sessionId);
+    if (!current) throw new Error(`会话不存在: ${sessionId}`);
+    if (!cliSessionId) throw new Error("CLI 会话 ID 不能为空");
+
+    const updated: Session = {
+      ...current,
+      cliSessionId,
+      updatedAt: this.now().toISOString(),
+    };
+    const key = sessionKey(updated.chatId, updated.threadId);
+    this.sessions.set(key, updated);
     try {
       await this.persist();
     } catch (error) {

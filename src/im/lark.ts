@@ -1,50 +1,22 @@
 /**
- * 飞书接入：WS 长连接收消息 + REST 回消息
+ * 飞书接入：WS 长连接收消息 + REST 回消息。
  */
 import * as Lark from "@larksuiteoapi/node-sdk";
-import { Mention, parseMentions } from "./message-parser";
-import { extname, join } from "node:path";
 import { mkdir } from "node:fs/promises";
-import { CardJson } from "./card";
+import { extname, join } from "node:path";
+import { parseMentions, type Mention } from "./message-parser";
+import type { CardJson } from "./card";
 
 export interface IncomingMessage {
-  /**
-   * 消息的唯一 ID，格式为 om_ 开头。
-   * 飞书可能重复推送同一事件，建议用此字段做幂等去重。
-   */
   messageId: string;
-  /** 消息所属会话/群组的 ID，格式为 oc_ 开头。 */
   chatId: string;
-  /** 会话类型，可能值：p2p（单聊）、group（普通群）、topic_group（话题群）。 */
   chatType: string;
-  /** 消息类型，如 text、post、image、file、interactive 等。 */
   messageType: string;
-  /**
-   * 消息的纯文本内容，由 extractText 从原始 content 中提取。
-   * text 类型取 text 字段，post（富文本）类型拼接其中的文本元素，其他类型为空字符串。
-   */
   text: string;
-  /**
-   * 发送者的 open_id，格式为 ou_ 开头。
-   * 这是应用维度下用户的唯一标识。
-   */
-  senderOpenId: string;
-  /**
-   * 根消息 ID。若当前消息是回复某条消息，此字段指向该回复链的根消息；
-   * 否则为空字符串。
-   */
   rootId: string;
-  /** 话题 ID。仅在话题群（topic_group）的消息中存在，用于标识所属话题；否则为空字符串。 */
   threadId: string;
-  /**
-   * 被 @ 的用户/机器人列表。
-   * 文本消息中的 @ 会被替换为 @_user_X 占位符，需结合此字段解析实际被 @ 的对象。
-   */
+  senderOpenId: string;
   mentions: Mention[];
-  /**
-   * 原始消息内容 JSON 字符串，保留未经 extractText 处理的数据，
-   * 供后续按需解析。
-   */
   rawContent: string;
 }
 
@@ -105,18 +77,35 @@ function resourceExtension(
   return CONTENT_TYPE_EXTENSIONS[mime] ?? (type === "image" ? "img" : "bin");
 }
 
-function extractText(messageType: string, content: string): string {
+interface PostElement {
+  tag?: string;
+  text?: string;
+  user_id?: string;
+}
+
+function renderPostElement(element: PostElement): string {
+  if (element.tag === "at") return element.user_id ?? "";
+  if (element.tag === "br") return "\n";
+  if (["text", "a", "code", "code_block", "md"].includes(element.tag ?? "")) {
+    return element.text ?? "";
+  }
+  return "";
+}
+
+export function extractMessageText(
+  messageType: string,
+  content: string,
+): string {
   const parsed = JSON.parse(content);
   if (messageType === "text") {
     return parsed.text ?? "";
   }
   if (messageType === "post") {
-    const paragraphs: any[][] = parsed.content ?? [];
+    const paragraphs: PostElement[][] = parsed.content ?? [];
     return paragraphs
-      .flat()
-      .filter((el) => el.tag === "text")
-      .map((el) => el.text)
-      .join("")
+      .map((paragraph) => paragraph.map(renderPostElement).join(""))
+      .filter(Boolean)
+      .join("\n")
       .trim();
   }
   return "";
@@ -124,10 +113,12 @@ function extractText(messageType: string, content: string): string {
 
 export function startBot(opts: BotOptions): Bot {
   const { appId, appSecret, onMessage } = opts;
+
   const client = new Lark.Client({ appId, appSecret });
 
   const bot: Bot = {
     client,
+
     async reply(messageId, text, replyInThread = false) {
       const res = await client.im.v1.message.reply({
         path: { message_id: messageId },
@@ -139,8 +130,8 @@ export function startBot(opts: BotOptions): Bot {
       });
       return res.data?.message_id;
     },
+
     async replyCard(messageId, card, replyInThread = false) {
-      // TODO: client.im.v1.message.replyByCard 是否可以代替 reply
       const res = await client.im.v1.message.reply({
         path: { message_id: messageId },
         data: {
@@ -151,12 +142,14 @@ export function startBot(opts: BotOptions): Bot {
       });
       return res.data?.message_id;
     },
+
     async updateCard(messageId, card) {
       await client.im.v1.message.patch({
         path: { message_id: messageId },
         data: { content: JSON.stringify(card) },
       });
     },
+
     async downloadResource(messageId, fileKey, type, saveDir, fileName) {
       const res = await client.im.v1.messageResource.get({
         path: { message_id: messageId, file_key: fileKey },
@@ -173,21 +166,19 @@ export function startBot(opts: BotOptions): Bot {
 
   const dispatcher = new Lark.EventDispatcher({}).register({
     "im.message.receive_v1": async (data) => {
-      // data 即 event 对象，包含 sender 和 message
       const m = data.message;
       const msg: IncomingMessage = {
         messageId: m.message_id,
         chatId: m.chat_id,
         chatType: m.chat_type,
         messageType: m.message_type,
-        text: extractText(m.message_type, m.content),
-        senderOpenId: data.sender.sender_id?.open_id ?? "",
+        text: extractMessageText(m.message_type, m.content),
         rootId: m.root_id ?? "",
         threadId: m.thread_id ?? "",
+        senderOpenId: data.sender.sender_id?.open_id ?? "",
         mentions: parseMentions(m.mentions),
         rawContent: m.content,
       };
-
       await onMessage(msg, bot);
     },
   });

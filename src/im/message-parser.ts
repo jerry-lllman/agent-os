@@ -4,7 +4,7 @@
 
 export interface Mention {
   key: string; // '@_user_1'
-  name: string; // 名称。 如 'MyBot'
+  name: string; // 显示名，如 'MyBot'
   openId: string; // 'ou_xxx'
 }
 
@@ -64,5 +64,6 @@ export function extractResourceKeys(
       }
     }
   }
+
   return resources;
 }

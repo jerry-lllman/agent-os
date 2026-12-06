@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { Session } from "./session-manager";
-import { z } from "zod";
 import { dirname } from "node:path";
+import { z } from "zod";
+import type { Session } from "./session-manager";
 
 export interface SessionStore {
   load(): Promise<Session[]>;
@@ -13,6 +13,7 @@ const SessionSchema = z.object({
   threadId: z.string().min(1),
   chatId: z.string().min(1),
   cliId: z.literal("claude"),
+  cliSessionId: z.string().min(1).optional(),
   status: z.enum(["creating", "active", "idle", "closed"]),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -40,7 +41,7 @@ export class JsonSessionStore implements SessionStore {
 
     const rows: unknown = JSON.parse(content);
     if (!Array.isArray(rows)) {
-      throw new Error(`会话文件格式错误：${this.filePath}`);
+      throw new Error(`会话文件格式错误: ${this.filePath}`);
     }
 
     const sessions: Session[] = [];
