@@ -82,7 +82,7 @@ export class ThrottledCardUpdater {
 
   constructor(
     private readonly updateCard: UpdateCard,
-    private readonly intervalMs = 5_000,
+    private readonly intervalMs = 2_000,
   ) {}
 
   push(card: CardJson): void {

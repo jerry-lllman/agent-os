@@ -4,11 +4,12 @@
  */
 import "dotenv/config";
 import { join } from "node:path";
-import { startBot, type Bot } from "./im/lark.js";
-import { buildTaskCard, ThrottledCardUpdater } from "./im/card.js";
-import { resolveMentions, extractResourceKeys } from "./im/message-parser.js";
-import { parseCommand } from "./core/command-parser.js";
-import { SessionManager, type Session } from "./core/session-manager.js";
+import { startBot, type Bot } from "./im/lark";
+import { buildTaskCard, ThrottledCardUpdater } from "./im/card";
+import { resolveMentions, extractResourceKeys } from "./im/message-parser";
+import { parseCommand } from "./core/command-parser";
+import { SessionManager, type Session } from "./core/session-manager";
+import { JsonSessionStore } from "./core/session-store";
 
 const appId = process.env.BOT_A_APP_ID;
 const appSecret = process.env.BOT_A_APP_SECRET;
@@ -18,9 +19,12 @@ if (!appId || !appSecret) {
   process.exit(1);
 }
 
-console.log("🌟 Agent OS 已启动，正在与飞书建立长连接...");
+console.log("Agent OS 启动，正在建立飞书长连接…");
 
-const sessions = new SessionManager();
+const sessions = await SessionManager.open({
+  store: new JsonSessionStore(join("data", "sessions.json")),
+});
+console.log(`[会话] 已恢复 ${sessions.size} 个会话`);
 const activeRuns = new Map<string, AbortController>();
 
 function wait(ms: number, signal: AbortSignal): Promise<boolean> {
@@ -59,7 +63,7 @@ async function runCardDemo(
   const activities: string[] = [];
   const updater = new ThrottledCardUpdater(async (card) => {
     await bot.updateCard(cardId, card);
-    console.log("🌟 [卡片] 已刷新");
+    console.log("[卡片] 已刷新");
   });
 
   for (const [index, step] of DEMO_STEPS.entries()) {
@@ -70,7 +74,7 @@ async function runCardDemo(
     }
     activities.push(step);
     const progress = Math.round(((index + 1) / DEMO_STEPS.length) * 90);
-    console.log(`🌟 [进度] ${progress}% ${step}`);
+    console.log(`[进度] ${progress}% ${step}`);
     updater.push(
       buildTaskCard({
         title: "Agent OS 模拟任务",
@@ -91,7 +95,7 @@ async function runCardDemo(
       activities: activities.slice(-3),
     }),
   );
-  console.log("✅ [卡片] 任务完成");
+  console.log("[卡片] 任务完成");
 }
 
 const STATUS_LABELS: Record<Session["status"], string> = {
@@ -111,9 +115,9 @@ function formatSessionStatus(session: Session): string {
   ].join("\n");
 }
 
-function markSessionIdle(sessionId: string): void {
+async function markSessionIdle(sessionId: string): Promise<void> {
   if (sessions.get(sessionId)?.status !== "active") return;
-  sessions.transition(sessionId, "idle");
+  await sessions.transition(sessionId, "idle");
   console.log(`[会话] id=${sessionId} status=idle`);
 }
 
@@ -123,14 +127,14 @@ startBot({
   onMessage: async (msg, bot) => {
     const resolved = resolveMentions(msg.text, msg.mentions);
     const hasThread = !!msg.threadId || !!msg.rootId;
-    const { session, isNew } = sessions.resolve(msg);
+    const { session, isNew } = await sessions.resolve(msg);
     console.log(
-      `🌟 [收到] chat=${msg.chatId} threadId=${msg.threadId} rootId=${msg.rootId} sender=${msg.senderOpenId}`,
+      `[收到] chat=${msg.chatId} threadId=${msg.threadId} rootId=${msg.rootId} sender=${msg.senderOpenId}`,
     );
-    console.log(`🌟 原文：${msg.text}`);
-    console.log(`🌟 还原：${resolved}`);
+    console.log(`  原文: ${msg.text}`);
+    console.log(`  还原: ${resolved}`);
     console.log(
-      `🌟  mentions: ${msg.mentions.map((m) => `${m.key}=${m.name}(${m.openId})`).join(", ") || "(无)"}`,
+      `  mentions: ${msg.mentions.map((m) => `${m.key}=${m.name}(${m.openId})`).join(", ") || "(无)"}`,
     );
     console.log(
       `  [会话] ${isNew ? "新建" : "复用"} id=${session.id} status=${session.status}`,
@@ -154,7 +158,7 @@ startBot({
     if (command?.name === "close") {
       activeRuns.get(session.id)?.abort();
       if (session.status !== "closed")
-        sessions.transition(session.id, "closed");
+        await sessions.transition(session.id, "closed");
       await bot.reply(
         msg.messageId,
         "当前会话已关闭。需要继续时，请新开一个话题。",
@@ -171,6 +175,14 @@ startBot({
       );
       return;
     }
+    if (!isNew && session.status === "creating") {
+      await bot.reply(
+        msg.messageId,
+        "当前会话正在准备，请稍后再追问。",
+        hasThread,
+      );
+      return;
+    }
     if (session.status === "active") {
       await bot.reply(
         msg.messageId,
@@ -180,7 +192,7 @@ startBot({
       return;
     }
 
-    sessions.transition(session.id, "active");
+    await sessions.transition(session.id, "active");
     const run = new AbortController();
     activeRuns.set(session.id, run);
 
@@ -216,26 +228,30 @@ startBot({
       );
     } catch (error) {
       if (activeRuns.get(session.id) === run) activeRuns.delete(session.id);
-      markSessionIdle(session.id);
+      await markSessionIdle(session.id);
       throw error;
     }
 
     if (!cardId) {
       console.error("[卡片] 响应里没有 message_id，无法继续更新");
       if (activeRuns.get(session.id) === run) activeRuns.delete(session.id);
-      markSessionIdle(session.id);
+      await markSessionIdle(session.id);
       return;
     }
     console.log(`[卡片] 已发送 message_id=${cardId} inThread=${hasThread}`);
 
-    // 不使用 await，这样可以让事件回调尽快返回，后续模拟更新在后台继续。
+    // 让事件回调尽快返回，后续模拟更新在后台继续。
     void runCardDemo(bot, cardId, resolved, run.signal)
       .catch((error) => {
         console.error("[卡片] 演示失败:", (error as Error).message);
       })
-      .finally(() => {
+      .finally(async () => {
         if (activeRuns.get(session.id) === run) activeRuns.delete(session.id);
-        markSessionIdle(session.id);
+        try {
+          await markSessionIdle(session.id);
+        } catch (error) {
+          console.error("[会话] 保存空闲状态失败:", (error as Error).message);
+        }
       });
   },
 });
