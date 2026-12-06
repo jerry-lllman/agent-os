@@ -3,7 +3,8 @@ import { Bot, startBot } from "./im/lark";
 import { extractResourceKeys, resolveMentions } from "./im/message-parser";
 import { join } from "node:path";
 import { buildTaskCard, ThrottledCardUpdater } from "./im/card";
-import { SessionManager } from "./core/session-manager";
+import { Session, SessionManager } from "./core/session-manager";
+import { parseCommand } from "./core/command-parser";
 
 const appId = process.env.BOT_A_APP_ID;
 const appSecret = process.env.BOT_A_APP_SECRET;
@@ -69,6 +70,23 @@ async function runCardDemo(
   console.log("✅ [卡片] 任务完成");
 }
 
+const STATUS_LABELS: Record<Session['status'], string> = {
+  creating: '创建中',
+  active: '执行中',
+  idle: '空闲',
+  closed: '已关闭'
+}
+
+function formatSessionStatus(session: Session): string {
+  return [
+    `会话：${session.id}`,
+    `状态：${STATUS_LABELS[session.status]}`,
+    `执行引擎：${session.cliId}`,
+    `话题：${session.threadId}`,
+    `更新时间：${session.updatedAt}`
+    ].join('\n')
+}
+
 function markSessionIdle(sessionId: string): void {
   if (sessions.get(sessionId)?.status !== "active") return;
   sessions.transition(sessionId, "idle");
@@ -93,6 +111,32 @@ startBot({
     console.log(
       `  [会话] ${isNew ? "新建" : "复用"} id=${session.id} status=${session.status}`,
     );
+
+    const command = parseCommand(resolved)
+
+    if (command?.name === 'help') {
+      await bot.reply(
+        msg.messageId,
+        ['/status 查看当前会话', '/close 关闭当前会话', '/help 查看命令'].join('\n'),
+        hasThread
+      )
+      return
+    }
+
+    if (command?.name === 'status') {
+      await bot.reply(msg.messageId, formatSessionStatus(session), hasThread)
+      return
+    }
+
+    if (command?.name === 'close') {
+      if (session.status !== 'closed') sessions.transition(session.id, 'closed')
+      await bot.reply(
+        msg.messageId,
+        '当前会话已关闭，如需继续使用请新开话题',
+        hasThread
+      )
+      return
+    }
 
     if (session.status === "closed") {
       await bot.reply(
