@@ -18,7 +18,7 @@ export interface Session {
   /** 群聊范围 */
   chatId: string;
   /** 记录交给哪个执行引擎处理任务，如 Claude Code 等 */
-  chiId: CliId;
+  cliId: CliId;
   status: SessionStatus;
   createdAt: string;
   updatedAt: string;
@@ -90,7 +90,7 @@ export class SessionManager {
       id: this.createId(),
       threadId,
       chatId: message.chatId,
-      chiId: "claude",
+      cliId: "claude",
       status: "creating",
       createdAt: now,
       updatedAt: now,
