@@ -44,6 +44,8 @@ export function runCli(options: RunCliOptions): Promise<CliRunResult> {
     signal?.addEventListener("abort", () => killCli(child), { once: true });
     const lines = createInterface({ input: child.stdout });
     let observedSessionId = sessionId;
+    let observedAnswer: string | undefined;
+    let observedStats: CliRunResult["stats"];
     let finalResult: CliRunResult | undefined;
     let resultError: Error | undefined;
     let stderr = "";
@@ -80,11 +82,21 @@ export function runCli(options: RunCliOptions): Promise<CliRunResult> {
           resultError = new Error(event.message);
           continue;
         }
+        if (event.type === "stats") {
+          observedStats = event.stats;
+          if (finalResult && !finalResult.stats) {
+            finalResult.stats = event.stats;
+          }
+          continue;
+        }
         if (event.type === "result") {
+          if (event.answer) observedAnswer = event.answer;
+          if (event.stats) observedStats = event.stats;
+          if (!observedAnswer) continue;
           finalResult = {
-            answer: event.answer,
+            answer: observedAnswer,
             sessionId: event.sessionId ?? observedSessionId,
-            ...(event.stats ? { stats: event.stats } : {}),
+            ...(observedStats ? { stats: observedStats } : {}),
           };
         }
       }
@@ -122,6 +134,9 @@ export function runCli(options: RunCliOptions): Promise<CliRunResult> {
       }
       if (!finalResult) {
         return fail(new Error(`${adapter.displayName} 没有返回最终结果`));
+      }
+      if (observedStats && !finalResult.stats) {
+        finalResult.stats = observedStats;
       }
       settled = true;
       finish();

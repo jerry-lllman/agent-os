@@ -31,6 +31,7 @@ export type CliEvent =
     }
   | { type: "tool_end"; toolUseId: string; failed: boolean }
   | { type: "context"; usedTokens: number }
+  | { type: "stats"; stats: CliRunStats }
   | { type: "result"; answer: string; sessionId?: string; stats?: CliRunStats }
   | { type: "error"; message: string; sessionId?: string };
 
