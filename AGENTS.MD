@@ -7,6 +7,11 @@
 
 pnpm dev (tsx watch) / pnpm start / pnpm build
 
+## 质量检查
+
+pnpm check / pnpm check:fix / pnpm typecheck
+pre-commit 会通过 lint-staged 对暂存文件执行 biome check --write
+
 ## 约定
 
 - ESM only, Node 22+, pnpm

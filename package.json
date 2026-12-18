@@ -9,6 +9,10 @@
     "start": "tsx watch --include .env src/index.ts",
     "start:once": "tsx src/index.ts",
     "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "check": "biome check .",
+    "check:fix": "biome check --write .",
+    "prepare": "simple-git-hooks",
     "probe:cli": "tsx src/probe-cli.ts"
   },
   "engines": {
@@ -24,8 +28,17 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "@types/node": "^26.6.11",
+    "lint-staged": "^17.7.0",
+    "simple-git-hooks": "^2.14.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
+  },
+  "lint-staged": {
+    "*.{js,jsx,ts,tsx,json,jsonc,md,MD}": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true"
+  },
+  "simple-git-hooks": {
+    "pre-commit": "pnpm exec lint-staged"
   }
 }
