@@ -26,7 +26,9 @@ export function runCli(options: RunCliOptions): Promise<CliRunResult> {
     onEvent,
   } = options;
   // Windows 下 prompt 走 stdin（规避 cmd 转义/乱码），其他平台直接作为命令行参数。
-  const promptInput = promptInputForPlatform(process.platform);
+  // prompt 恰好为 `-` 时会被部分 CLI 当作「从 stdin 读取」的标记，统一改走 stdin。
+  const promptInput =
+    prompt === "-" ? "stdin" : promptInputForPlatform(process.platform);
   const useStdin = promptInput === "stdin";
   const args = sessionId
     ? adapter.buildResumeArgs(prompt, sessionId, promptInput)
