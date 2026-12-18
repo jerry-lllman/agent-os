@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
-import type { Session } from "./session-manager";
+import type { Session } from "./session-manager.js";
 
 export interface SessionStore {
   load(): Promise<Session[]>;

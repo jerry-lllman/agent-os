@@ -1,7 +1,7 @@
-import { killCli, spawnCli } from "./spawn-cli";
-import { promptInputForPlatform } from "./types";
+import { killCli, spawnCli } from "./spawn-cli.js";
+import { promptInputForPlatform } from "./types.js";
 import { createInterface } from "node:readline";
-import type { CliAdapter, CliEvent, CliRunResult } from "./types";
+import type { CliAdapter, CliEvent, CliRunResult } from "./types.js";
 
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 

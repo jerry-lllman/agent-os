@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { CliId } from "../cli/types";
-import type { SessionStore } from "./session-store";
+import type { CliId } from "../cli/types.js";
+import type { SessionStore } from "./session-store.js";
 
 export type SessionStatus = "creating" | "active" | "idle" | "closed";
 

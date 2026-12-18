@@ -1,4 +1,4 @@
-import type { CliAdapter, CliPromptInput, CliEvent, CliRunStats } from './types';
+import type { CliAdapter, CliPromptInput, CliEvent, CliRunStats } from './types.js';
 
 interface ClaudeEvent {
   type?: unknown;

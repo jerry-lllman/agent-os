@@ -1,4 +1,4 @@
-import type { CliEvent } from "../cli/types";
+import type { CliEvent } from "../cli/types.js";
 
 export interface TaskActivity {
   toolName: string;
