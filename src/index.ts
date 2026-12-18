@@ -3,7 +3,14 @@
  */
 import "dotenv/config";
 import { join, resolve } from "node:path";
-import { startBot } from "./im/lark.js";
+import { getCliAdapter, listCliAdapters, parseCliId } from "./cli/registry.js";
+import { runCli } from "./cli/runner.js";
+import type { CliAdapter } from "./cli/types.js";
+import { parseCliRequest, parseCommand } from "./core/command-parser.js";
+import { type Session, SessionManager } from "./core/session-manager.js";
+import { JsonSessionStore } from "./core/session-store.js";
+import { type ActiveRun, requestTaskAbort } from "./core/task-abort.js";
+import { TaskProgressTracker } from "./core/task-progress.js";
 import {
   answerContinuation,
   answerNeedsContinuation,
@@ -11,15 +18,8 @@ import {
   splitLongText,
   ThrottledCardUpdater,
 } from "./im/card.js";
-import { resolveMentions, extractResourceKeys } from "./im/message-parser.js";
-import { parseCliRequest, parseCommand } from "./core/command-parser.js";
-import { SessionManager, type Session } from "./core/session-manager.js";
-import { JsonSessionStore } from "./core/session-store.js";
-import { TaskProgressTracker } from "./core/task-progress.js";
-import { requestTaskAbort, type ActiveRun } from "./core/task-abort.js";
-import { runCli } from "./cli/runner.js";
-import { getCliAdapter, listCliAdapters, parseCliId } from "./cli/registry.js";
-import type { CliAdapter } from "./cli/types.js";
+import { startBot } from "./im/lark.js";
+import { extractResourceKeys, resolveMentions } from "./im/message-parser.js";
 
 const appId = process.env.BOT_A_APP_ID;
 const appSecret = process.env.BOT_A_APP_SECRET;

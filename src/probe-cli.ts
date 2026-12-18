@@ -1,4 +1,3 @@
-
 import { createInterface } from "node:readline";
 
 const t0 = Date.now();

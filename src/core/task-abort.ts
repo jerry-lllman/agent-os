@@ -5,10 +5,7 @@ export interface ActiveRun {
 }
 
 export type AbortTaskOutcome =
-  | "stopped"
-  | "already_stopping"
-  | "not_found"
-  | "forbidden";
+  "stopped" | "already_stopping" | "not_found" | "forbidden";
 
 export function requestTaskAbort(
   activeRuns: Map<string, ActiveRun>,

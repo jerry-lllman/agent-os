@@ -1,11 +1,12 @@
 /**
  * 飞书接入：WS 长连接收消息 + REST 回消息。
  */
-import * as Lark from "@larksuiteoapi/node-sdk";
+
 import { mkdir } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { parseMentions, type Mention } from "./message-parser.js";
+import * as Lark from "@larksuiteoapi/node-sdk";
 import type { CardJson } from "./card.js";
+import { type Mention, parseMentions } from "./message-parser.js";
 
 export interface IncomingMessage {
   messageId: string;
