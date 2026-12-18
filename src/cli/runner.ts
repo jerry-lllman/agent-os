@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline";
 import { killCli, spawnCli } from "./spawn-cli.js";
+import { addIncrementalStats } from "./stats.js";
 import type { CliAdapter, CliEvent, CliRunResult } from "./types.js";
 import { promptInputForPlatform } from "./types.js";
 
@@ -41,7 +42,7 @@ export function runCli(options: RunCliOptions): Promise<CliRunResult> {
       signal,
       stdio: ["pipe", "pipe", "pipe"],
     });
-    // spawn 的 signal 选项只杀直接子进程（cmd 外壳），Windows 下 claude.exe/codex.exe 会变孤儿；
+    // spawn 的 signal 选项只杀直接子进程（cmd 外壳），Windows 下 claude/codex/dsh 子进程会变孤儿；
     // 额外监听 abort 用 killCli 连进程树一起清。
     signal?.addEventListener("abort", () => killCli(child), { once: true });
     const lines = createInterface({ input: child.stdout });
@@ -85,9 +86,11 @@ export function runCli(options: RunCliOptions): Promise<CliRunResult> {
           continue;
         }
         if (event.type === "stats") {
-          observedStats = event.stats;
+          observedStats = event.incremental
+            ? addIncrementalStats(observedStats, event.stats)
+            : event.stats;
           if (finalResult && !finalResult.stats) {
-            finalResult.stats = event.stats;
+            finalResult.stats = observedStats;
           }
           continue;
         }

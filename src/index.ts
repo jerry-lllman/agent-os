@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { getCliAdapter, listCliAdapters, parseCliId } from "./cli/registry.js";
 import { runCli } from "./cli/runner.js";
 import type { CliAdapter } from "./cli/types.js";
+import { trackCliSessionIds } from "./core/cli-session-tracker.js";
 import { parseCliRequest, parseCommand } from "./core/command-parser.js";
 import { type Session, SessionManager } from "./core/session-manager.js";
 import { JsonSessionStore } from "./core/session-store.js";
@@ -163,6 +164,7 @@ startBot({
           "/help 查看命令",
           "/claude <任务> 新话题使用 Claude Code",
           "/codex <任务> 新话题使用 Codex",
+          "/dsh <任务> 新话题使用 DeepSeek Harness",
         ].join("\n"),
         hasThread,
       );
@@ -299,6 +301,17 @@ startBot({
     };
     const progressHeartbeat = setInterval(renderProgress, 1_000);
     progressHeartbeat.unref();
+    const sessionIdTracker = trackCliSessionIds({
+      initial: session.cliSessionId,
+      save: (cliSessionId) =>
+        sessions.setCliSessionId(session.id, cliSessionId),
+      onError: (error) => {
+        console.error(
+          "[会话] 保存 CLI 会话 ID 失败:",
+          (error as Error).message,
+        );
+      },
+    });
 
     // 让事件回调尽快返回，CLI 在后台继续执行。
     void executeCli(
@@ -307,6 +320,7 @@ startBot({
       session.cliSessionId,
       run.signal,
       (event) => {
+        sessionIdTracker.accept(event);
         if (
           event.type !== "tool_start" &&
           event.type !== "tool_end" &&

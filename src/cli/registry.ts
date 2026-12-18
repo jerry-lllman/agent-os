@@ -1,10 +1,12 @@
 import { ClaudeAdapter } from "./claude-adapter.js";
 import { CodexAdapter } from "./codex-adapter.js";
-import type { CliAdapter, CliId } from "./types.js";
+import { DshAdapter } from "./dsh-adapter.js";
+import { CLI_IDS, type CliAdapter, type CliId, isCliId } from "./types.js";
 
 const adapters: Record<CliId, CliAdapter> = {
   claude: new ClaudeAdapter(),
   codex: new CodexAdapter(),
+  dsh: new DshAdapter(),
 };
 
 export function getCliAdapter(id: CliId): CliAdapter {
@@ -17,6 +19,8 @@ export function listCliAdapters(): CliAdapter[] {
 
 export function parseCliId(value: string | undefined): CliId {
   if (!value) return "claude";
-  if (value === "claude" || value === "codex") return value;
-  throw new Error(`暂不支持 DEFAULT_CLI: ${value}，请填写 claude 或 codex`);
+  if (isCliId(value)) return value;
+  throw new Error(
+    `暂不支持 DEFAULT_CLI: ${value}，请填写 ${CLI_IDS.join("、")}`,
+  );
 }

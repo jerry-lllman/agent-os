@@ -14,6 +14,34 @@ rl.on("line", (line) => {
   }
 
   switch (ev.type) {
+    // ── DeepSeek Harness ──
+    case "session":
+      console.log(`🌟${stamp()} 会话开始 session_id=${ev.sessionId}`);
+      break;
+    case "status":
+      if (ev.phase === "step_end" && ev.usage)
+        console.log(`🌟${stamp()} 单步用量: ${JSON.stringify(ev.usage)}`);
+      if (ev.phase === "turn_end")
+        console.log(`🌟${stamp()} 回合结束: ${JSON.stringify(ev.reason)}`);
+      break;
+    case "tool_call":
+      console.log(
+        `🌟${stamp()} 调用工具: ${ev.tool} ${JSON.stringify(ev.input)}`,
+      );
+      break;
+    case "tool_result":
+      console.log(
+        `🌟${stamp()} 工具结束: ${ev.callId} ${ev.status}${ev.error ? ` ${JSON.stringify(ev.error)}` : ""}`,
+      );
+      break;
+    case "final":
+      console.log(`🌟${stamp()} 完成: ${JSON.stringify(ev.reason)}`);
+      console.log(`🌟${stamp()} 最终回答: ${ev.text}`);
+      break;
+    case "error":
+      console.log(`🌟${stamp()} 错误: ${ev.message}`);
+      break;
+
     // ── Claude Code ──
     case "system":
       if (ev.subtype === "init")

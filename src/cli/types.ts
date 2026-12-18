@@ -1,4 +1,10 @@
-export type CliId = "claude" | "codex";
+export const CLI_IDS = ["claude", "codex", "dsh"] as const;
+
+export type CliId = (typeof CLI_IDS)[number];
+
+export function isCliId(value: string): value is CliId {
+  return (CLI_IDS as readonly string[]).includes(value);
+}
 
 export type CliPromptInput = "argument" | "stdin";
 
@@ -31,7 +37,12 @@ export type CliEvent =
     }
   | { type: "tool_end"; toolUseId: string; failed: boolean }
   | { type: "context"; usedTokens: number }
-  | { type: "stats"; stats: CliRunStats }
+  | {
+      type: "stats";
+      stats: CliRunStats;
+      /** 为 true 时 stats 是本轮新增量，runner 会将它累加到已观测的用量。 */
+      incremental?: boolean;
+    }
   | { type: "result"; answer: string; sessionId?: string; stats?: CliRunStats }
   | { type: "error"; message: string; sessionId?: string };
 

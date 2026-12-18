@@ -1,4 +1,4 @@
-# agent-os
+# Agent-OS
 
 把飞书变成 AI 编程 CLI 的指挥台
 一个话题 = 一个任务；bot 之间可互相 @ 协作；cron 定时巡检。

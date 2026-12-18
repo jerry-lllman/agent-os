@@ -8,10 +8,11 @@
     "dev": "pnpm start",
     "start": "tsx watch --include .env src/index.ts",
     "start:once": "tsx src/index.ts",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "check": "biome check .",
     "check:fix": "biome check --write .",
+    "test": "tsx --test \"src/**/*.test.ts\"",
     "prepare": "simple-git-hooks",
     "probe:cli": "tsx src/probe-cli.ts"
   },
