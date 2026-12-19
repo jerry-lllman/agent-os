@@ -11,10 +11,12 @@ export interface SessionStore {
 
 const SessionSchema = z.object({
   id: z.string().min(1),
+  botId: z.string().min(1),
   threadId: z.string().min(1),
   chatId: z.string().min(1),
   cliId: z.enum(CLI_IDS),
   cliSessionId: z.string().min(1).optional(),
+  workspaceDir: z.string().min(1),
   status: z.enum(["creating", "active", "idle", "closed"]),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),

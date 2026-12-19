@@ -2,5 +2,6 @@ node_modules/
 templates/
 dist/
 .env
+config/bots.json
 data/
 *.log
