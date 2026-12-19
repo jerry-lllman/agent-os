@@ -26,7 +26,7 @@ import {
   buildBotPrompt,
   loadBotConfigs,
 } from "./core/bot-registry.js";
-import { ensureWorkspaceDirectory } from "./core/workspace.js";
+import { ensureWorkspaceDirectory, resolveWorkspacePath } from "./core/workspace.js";
 
 const botConfigPath = resolve(
   process.env.BOTS_CONFIG ?? join("config", "bots.json"),
@@ -145,12 +145,17 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
         );
         return;
       }
-      const { session, isNew } = await sessions.resolve(
+      const resolvedSession = await sessions.resolve(
         msg,
         cliRequest?.cliId ?? config.defaultCliId,
         config.id,
         config.workspaceDir
       );
+      let { session } = resolvedSession;
+      const { isNew } = resolvedSession;
+      if (command && isNew && session.status === "creating") {
+        session = await sessions.transition(session.id, "idle");
+      }
       const cliAdapter = getCliAdapter(session.cliId);
       let prompt = buildBotPrompt(
         config.systemPrompt,
@@ -182,6 +187,8 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
           msg.messageId,
           [
             "/status 查看当前会话",
+            "/cd 查看当前工作目录",
+            "/cd <目录> 切换当前话题的工作目录",
             "/close 关闭当前会话",
             "/help 查看命令",
             "/claude <任务> 新话题使用 Claude Code",
@@ -198,6 +205,47 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
           formatSessionStatus(session, config.id),
           hasThread,
         );
+        return;
+      }
+      if (command?.name === "cd") {
+        if (!command.path) {
+          await bot.reply(
+            msg.messageId,
+            `当前工作目录：${session.workspaceDir}`,
+            hasThread,
+          );
+          return;
+        }
+        if (session.status === "active") {
+          await bot.reply(
+            msg.messageId,
+            "当前任务仍在执行，需结束后切换工作目录",
+            hasThread,
+          );
+          return;
+        }
+        try {
+          const workspaceDir = resolveWorkspacePath(
+            command.path,
+            session.workspaceDir,
+          );
+          await ensureWorkspaceDirectory(workspaceDir);
+          const changed = workspaceDir !== session.workspaceDir;
+          await sessions.setWorkspaceDir(session.id, workspaceDir);
+          await bot.reply(
+            msg.messageId,
+            changed
+              ? `工作目录已切换到：${workspaceDir}\n 下一条任务会在这里建立新的 CLI 会话`
+              : `当前工作目录已是：${workspaceDir}`,
+            hasThread,
+          );
+        } catch (error) {
+          await bot.reply(
+            msg.messageId,
+            `无法切换工作目录：${(error as Error).message}`,
+            hasThread,
+          );
+        }
         return;
       }
       if (command?.name === "close") {
