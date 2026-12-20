@@ -1,8 +1,10 @@
-import type {
-  CliAdapter,
-  CliEvent,
-  CliPromptInput,
-  CliRunStats,
+import {
+  type CliAdapter,
+  type CliCompactPlan,
+  type CliEvent,
+  type CliPromptInput,
+  type CliRunStats,
+  promptInputForPlatform,
 } from "./types.js";
 
 interface ClaudeEvent {
@@ -149,6 +151,23 @@ export class ClaudeAdapter implements CliAdapter {
     promptInput: CliPromptInput,
   ): string[] {
     return ["--resume", sessionId, ...outputArgs(prompt, promptInput)];
+  }
+
+  buildCompactPlan(sessionId: string, instructions?: string): CliCompactPlan {
+    const command = instructions?.trim()
+      ? `/compact ${instructions.trim()}`
+      : "/compact";
+    return {
+      protocol: "claude-stream-json" as const,
+      command: this.command,
+      // prompt 走 stdin (`-p -`), runClaudeCompact 需要这份文本写入子进程
+      prompt: command,
+      args: this.buildResumeArgs(
+        command,
+        sessionId,
+        promptInputForPlatform(process.platform),
+      ),
+    };
   }
 
   parseEvent(line: string): CliEvent | undefined {

@@ -51,3 +51,25 @@ test("/claude 的多行任务仍然完整保留", () => {
     prompt: "第一行\n第二行",
   });
 });
+
+test("/resume 和 /new 解析为会话命令", () => {
+  assert.deepEqual(parseCommand("/resume"), { name: "resume" });
+  assert.deepEqual(parseCommand("@困困 /resume"), { name: "resume" });
+  assert.deepEqual(parseCommand("/new"), { name: "new" });
+});
+
+test("/compact 可带上下文整理要求", () => {
+  assert.deepEqual(parseCommand("/compact"), {
+    name: "compact",
+    instructions: undefined,
+  });
+  assert.deepEqual(parseCommand("@困困 /compact 保留关键决策和未完成事项"), {
+    name: "compact",
+    instructions: "保留关键决策和未完成事项",
+  });
+});
+
+test("/dsh 不再解析为 CLI 请求", () => {
+  assert.equal(parseCliRequest("/dsh 检查项目"), undefined);
+  assert.equal(parseCliRequest("@困困 /dsh 检查项目"), undefined);
+});

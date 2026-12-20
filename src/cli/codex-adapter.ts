@@ -1,5 +1,6 @@
 import type {
   CliAdapter,
+  CliCompactPlan,
   CliEvent,
   CliPromptInput,
   CliRunStats,
@@ -159,6 +160,15 @@ export class CodexAdapter implements CliAdapter {
     // Windows 下 prompt 走 stdin（`-`）；其他平台作为位置参数。
     args.push(...promptArgs(prompt, promptInput));
     return args;
+  }
+
+  buildCompactPlan(sessionId: string, instructions?: string): CliCompactPlan {
+    return {
+      protocol: "codex-app-server" as const,
+      command: this.command,
+      args: ["app-server", "--stdio"],
+      sessionId,
+    };
   }
 
   parseEvents(line: string): CliEvent[] {

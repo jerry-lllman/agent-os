@@ -1,7 +1,7 @@
 import { readFile } from "fs/promises";
 import z from "zod";
-import { CliId } from "../cli/types";
-import { resolveWorkspacePath } from "./workspace";
+import type { CliId } from "../cli/types.js";
+import { resolveWorkspacePath } from "./workspace.js";
 
 export interface BotConfig {
   id: string;

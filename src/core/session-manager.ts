@@ -11,7 +11,7 @@ export interface Session {
   chatId: string;
   cliId: CliId;
   cliSessionId?: string;
-  workspaceDir: string
+  workspaceDir: string;
   status: SessionStatus;
   createdAt: string;
   updatedAt: string;
@@ -90,7 +90,7 @@ export class SessionManager {
     message: MessageAddress,
     cliId: CliId = "claude",
     botId = "default",
-    workspaceDir = process.cwd()
+    workspaceDir = process.cwd(),
   ): Promise<ResolvedSession> {
     const threadId = topicIdOf(message);
     const key = sessionKey(botId, message.chatId, threadId);
@@ -149,9 +149,20 @@ export class SessionManager {
     sessionId: string,
     cliSessionId: string,
   ): Promise<Session> {
+    if (!cliSessionId) throw new Error("CLI 会话 ID 不能为空");
+    return this.updateCliSelection(sessionId, cliSessionId);
+  }
+
+  async clearCliSessionId(sessionId: string): Promise<Session> {
+    return this.updateCliSelection(sessionId, undefined);
+  }
+
+  private async updateCliSelection(
+    sessionId: string,
+    cliSessionId: string | undefined,
+  ): Promise<Session> {
     const current = this.get(sessionId);
     if (!current) throw new Error(`会话不存在: ${sessionId}`);
-    if (!cliSessionId) throw new Error("CLI 会话 ID 不能为空");
 
     const updated: Session = {
       ...current,

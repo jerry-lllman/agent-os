@@ -1,12 +1,10 @@
 import { ClaudeAdapter } from "./claude-adapter.js";
 import { CodexAdapter } from "./codex-adapter.js";
-import { DshAdapter } from "./dsh-adapter.js";
 import { CLI_IDS, type CliAdapter, type CliId, isCliId } from "./types.js";
 
 const adapters: Record<CliId, CliAdapter> = {
   claude: new ClaudeAdapter(),
   codex: new CodexAdapter(),
-  dsh: new DshAdapter(),
 };
 
 export function getCliAdapter(id: CliId): CliAdapter {

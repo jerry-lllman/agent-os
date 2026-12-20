@@ -1,3 +1,4 @@
+import type { Stats } from "node:fs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 
@@ -13,7 +14,7 @@ export function resolveWorkspacePath(
 }
 
 export async function ensureWorkspaceDirectory(path: string): Promise<void> {
-  let info;
+  let info: Stats;
   try {
     info = await stat(path);
   } catch {

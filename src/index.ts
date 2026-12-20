@@ -1,11 +1,19 @@
 /**
  * Agent OS 入口。
+ * 当前阶段：飞书消息驱动 Claude Code / Codex 完成任务。
  */
 import "dotenv/config";
 import { join, resolve } from "node:path";
+import { compactCliSession } from "./cli/native-compact.js";
+import { listNativeCliSessions } from "./cli/native-sessions.js";
 import { getCliAdapter, listCliAdapters } from "./cli/registry.js";
 import { runCli } from "./cli/runner.js";
 import type { CliAdapter } from "./cli/types.js";
+import {
+  type BotConfig,
+  buildBotPrompt,
+  loadBotConfigs,
+} from "./core/bot-registry.js";
 import { trackCliSessionIds } from "./core/cli-session-tracker.js";
 import { parseCliRequest, parseCommand } from "./core/command-parser.js";
 import { type Session, SessionManager } from "./core/session-manager.js";
@@ -13,20 +21,20 @@ import { JsonSessionStore } from "./core/session-store.js";
 import { type ActiveRun, requestTaskAbort } from "./core/task-abort.js";
 import { TaskProgressTracker } from "./core/task-progress.js";
 import {
+  ensureWorkspaceDirectory,
+  resolveWorkspacePath,
+} from "./core/workspace.js";
+import {
   answerContinuation,
   answerNeedsContinuation,
+  buildResumeCard,
+  buildSessionNoticeCard,
   buildTaskCard,
   splitLongText,
   ThrottledCardUpdater,
 } from "./im/card.js";
 import { startBot } from "./im/lark.js";
 import { extractResourceKeys, resolveMentions } from "./im/message-parser.js";
-import {
-  BotConfig,
-  buildBotPrompt,
-  loadBotConfigs,
-} from "./core/bot-registry.js";
-import { ensureWorkspaceDirectory, resolveWorkspacePath } from "./core/workspace.js";
 
 const botConfigPath = resolve(
   process.env.BOTS_CONFIG ?? join("config", "bots.json"),
@@ -35,7 +43,6 @@ const botConfigs = await loadBotConfigs(botConfigPath);
 await Promise.all(
   botConfigs.map((config) => ensureWorkspaceDirectory(config.workspaceDir)),
 );
-
 const sessions = await SessionManager.open({
   store: new JsonSessionStore(join("data", "sessions.json")),
 });
@@ -47,9 +54,7 @@ console.log(
   `[配置] 已注册 ${botConfigs.length} 个 bot，已恢复 ${sessions.size} 个会话`,
 );
 for (const adapter of listCliAdapters()) {
-  console.log(
-    `[CLI] id=${adapter.id} command=${adapter.command} cwd=${adapter.command}`,
-  );
+  console.log(`[CLI] id=${adapter.id} command=${adapter.command}`);
 }
 for (const config of botConfigs) {
   console.log(
@@ -89,8 +94,8 @@ function formatSessionStatus(session: Session, botId: string): string {
     `会话：${session.id}`,
     `状态：${STATUS_LABELS[session.status]}`,
     `执行引擎：${adapter.displayName}`,
-    `工作目录：${session.workspaceDir}`,
     `CLI 会话：${session.cliSessionId ?? "(尚未建立)"}`,
+    `工作目录：${session.workspaceDir}`,
     `话题：${session.threadId}`,
     `更新时间：${session.updatedAt}`,
   ].join("\n");
@@ -107,6 +112,67 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
     appId: config.appId,
     appSecret: config.appSecret,
     onCardAction: async (action) => {
+      if (action.value.action === "resume_cli_session") {
+        const agentSessionId =
+          typeof action.value.agentSessionId === "string"
+            ? action.value.agentSessionId
+            : "";
+        const cliSessionId =
+          typeof action.value.cliSessionId === "string"
+            ? action.value.cliSessionId
+            : "";
+        const session = sessions.get(agentSessionId);
+        if (!session || session.botId !== config.id || !cliSessionId) {
+          return {
+            toast: { type: "error", content: "这条会话记录已经失效。" },
+          };
+        }
+        if (session.status === "active") {
+          return {
+            toast: { type: "warning", content: "当前任务结束后才能切换会话。" },
+          };
+        }
+        if (session.status === "closed") {
+          return {
+            toast: { type: "warning", content: "当前话题的会话已经关闭。" },
+          };
+        }
+        try {
+          const cliAdapter = getCliAdapter(session.cliId);
+          const nativeSessions = await listNativeCliSessions({
+            adapter: cliAdapter,
+            cwd: session.workspaceDir,
+          });
+          if (!nativeSessions.some((item) => item.id === cliSessionId)) {
+            return {
+              toast: {
+                type: "error",
+                content: "这个 CLI 会话已经不在当前工作目录中。",
+              },
+            };
+          }
+          const updated = await sessions.setCliSessionId(
+            session.id,
+            cliSessionId,
+          );
+          return {
+            toast: { type: "success", content: "已切换到选中的历史会话。" },
+            card: {
+              type: "raw",
+              data: buildResumeCard({
+                agentSessionId: updated.id,
+                cliName: cliAdapter.displayName,
+                currentCliSessionId: updated.cliSessionId,
+                sessions: nativeSessions,
+              }),
+            },
+          };
+        } catch (error) {
+          return {
+            toast: { type: "error", content: (error as Error).message },
+          };
+        }
+      }
       if (action.value.action !== "abort_task") return undefined;
       const sessionId =
         typeof action.value.sessionId === "string"
@@ -136,6 +202,7 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
       const resolved = resolveMentions(msg.text, msg.mentions);
       const hasThread = !!msg.threadId || !!msg.rootId;
       const command = parseCommand(resolved);
+      const compactCommand = command?.name === "compact" ? command : undefined;
       const cliRequest = parseCliRequest(resolved);
       if (cliRequest && !cliRequest.prompt) {
         await bot.reply(
@@ -149,7 +216,7 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
         msg,
         cliRequest?.cliId ?? config.defaultCliId,
         config.id,
-        config.workspaceDir
+        config.workspaceDir,
       );
       let { session } = resolvedSession;
       const { isNew } = resolvedSession;
@@ -157,10 +224,38 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
         session = await sessions.transition(session.id, "idle");
       }
       const cliAdapter = getCliAdapter(session.cliId);
-      let prompt = buildBotPrompt(
-        config.systemPrompt,
-        cliRequest?.prompt ?? resolved,
-      );
+      const isCompacting = compactCommand !== undefined;
+      // 图片/文件下载
+      const resources = extractResourceKeys(msg.messageType, msg.rawContent);
+      const downloadedFiles: string[] = [];
+      for (const res of resources) {
+        try {
+          const savePath = await bot.downloadResource(
+            msg.messageId,
+            res.key,
+            res.type,
+            join("data", "downloads"),
+            res.fileName,
+          );
+          const absPath = resolve(savePath);
+          downloadedFiles.push(absPath);
+          console.log(`  [下载] ${res.type} → ${absPath}`);
+        } catch (e) {
+          console.error(`  [下载失败] ${res.key}:`, (e as Error).message);
+        }
+      }
+
+      let taskText = cliRequest?.prompt ?? resolved;
+      if (downloadedFiles.length > 0) {
+        taskText +=
+          `\n\n【用户上传的附件/图片】\n` +
+          downloadedFiles.map((p) => `- ${p}`).join("\n") +
+          `\n请直接从上述本地路径读取并分析。`;
+      }
+      const prompt = buildBotPrompt(config.systemPrompt, taskText);
+      const taskCardTitle = isCompacting
+        ? "整理上下文"
+        : cliAdapter.displayName;
       console.log(
         `[收到] chat=${msg.chatId} threadId=${msg.threadId} rootId=${msg.rootId} sender=${msg.senderOpenId}`,
       );
@@ -187,17 +282,103 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
           msg.messageId,
           [
             "/status 查看当前会话",
+            "/new 开启一个全新的 CLI 会话",
+            "/resume 选择当前工作目录中的 CLI 会话",
+            "/compact [要求] 使用当前引擎原生整理上下文",
             "/cd 查看当前工作目录",
             "/cd <目录> 切换当前话题的工作目录",
             "/close 关闭当前会话",
             "/help 查看命令",
             "/claude <任务> 新话题使用 Claude Code",
             "/codex <任务> 新话题使用 Codex",
-            "/dsh <任务> 新话题使用 DeepSeek Harness",
           ].join("\n"),
           hasThread,
         );
         return;
+      }
+      if (command?.name === "new") {
+        if (session.status === "active") {
+          await bot.reply(
+            msg.messageId,
+            "当前任务结束后才能新建会话。",
+            hasThread,
+          );
+          return;
+        }
+        if (session.status === "closed") {
+          await bot.reply(msg.messageId, "当前话题的会话已经关闭。", hasThread);
+          return;
+        }
+        await sessions.clearCliSessionId(session.id);
+        await bot.replyCard(
+          msg.messageId,
+          buildSessionNoticeCard({
+            title: "新会话已就绪",
+            template: "green",
+            detail: `下一条任务会由 ${cliAdapter.displayName} 开启全新的 CLI 会话。\n\n旧会话仍然保留，可以随时用 \`/resume\` 找回来。`,
+          }),
+          hasThread,
+        );
+        return;
+      }
+      if (command?.name === "resume") {
+        if (session.status === "active") {
+          await bot.reply(
+            msg.messageId,
+            "当前任务结束后才能切换会话。",
+            hasThread,
+          );
+          return;
+        }
+        if (session.status === "closed") {
+          await bot.reply(msg.messageId, "当前话题的会话已经关闭。", hasThread);
+          return;
+        }
+        try {
+          const nativeSessions = await listNativeCliSessions({
+            adapter: cliAdapter,
+            cwd: session.workspaceDir,
+          });
+          await bot.replyCard(
+            msg.messageId,
+            buildResumeCard({
+              agentSessionId: session.id,
+              cliName: cliAdapter.displayName,
+              currentCliSessionId: session.cliSessionId,
+              sessions: nativeSessions,
+            }),
+            hasThread,
+          );
+        } catch (error) {
+          await bot.reply(
+            msg.messageId,
+            `无法读取 ${cliAdapter.displayName} 会话：${(error as Error).message}`,
+            hasThread,
+          );
+        }
+        return;
+      }
+      if (command?.name === "compact") {
+        if (session.status === "active") {
+          await bot.reply(
+            msg.messageId,
+            "当前任务结束后才能整理上下文。",
+            hasThread,
+          );
+          return;
+        }
+        if (session.status === "closed") {
+          await bot.reply(msg.messageId, "当前话题的会话已经关闭。", hasThread);
+          return;
+        }
+        if (!session.cliSessionId) {
+          await bot.reply(
+            msg.messageId,
+            "当前还没有可整理的 CLI 会话。先完成一次任务，再使用 /compact。",
+            hasThread,
+          );
+          return;
+        }
       }
       if (command?.name === "status") {
         await bot.reply(
@@ -219,7 +400,7 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
         if (session.status === "active") {
           await bot.reply(
             msg.messageId,
-            "当前任务仍在执行，需结束后切换工作目录",
+            "当前任务仍在执行，结束后再切换工作目录。",
             hasThread,
           );
           return;
@@ -235,8 +416,8 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
           await bot.reply(
             msg.messageId,
             changed
-              ? `工作目录已切换到：${workspaceDir}\n 下一条任务会在这里建立新的 CLI 会话`
-              : `当前工作目录已是：${workspaceDir}`,
+              ? `工作目录已切换到：${workspaceDir}\n下一条任务会在这里建立新的 CLI 会话。`
+              : `当前工作目录已经是：${workspaceDir}`,
             hasThread,
           );
         } catch (error) {
@@ -297,42 +478,19 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
       };
       activeRuns.set(session.id, activeRun);
 
-      // 图片/文件下载
-      const resources = extractResourceKeys(msg.messageType, msg.rawContent);
-      const downloadedFiles: string[] = [];
-      for (const res of resources) {
-        try {
-          const savePath = await bot.downloadResource(
-            msg.messageId,
-            res.key,
-            res.type,
-            join("data", "downloads"),
-            res.fileName,
-          );
-          const absPath = resolve(savePath);
-          downloadedFiles.push(absPath);
-          console.log(`  [下载] ${res.type} → ${absPath}`);
-        } catch (e) {
-          console.error(`  [下载失败] ${res.key}:`, (e as Error).message);
-        }
-      }
-
-      if (downloadedFiles.length > 0) {
-        prompt +=
-          `\n\n【用户上传的附件/图片】\n` +
-          downloadedFiles.map((p) => `- ${p}`).join("\n") +
-          `\n请直接从上述本地路径读取并分析。`;
-      }
-
       // 先回复一张卡片，让用户知道任务已经进入执行队列。
       let cardId: string | undefined;
       try {
         cardId = await bot.replyCard(
           msg.messageId,
           buildTaskCard({
-            title: cliAdapter.displayName,
+            title: taskCardTitle,
             status: "running",
-            detail: "正在理解任务",
+            detail: isCompacting
+              ? cliAdapter.id === "codex" && compactCommand?.instructions
+                ? "Codex 正在使用原生默认策略整理上下文"
+                : `正在调用 ${cliAdapter.displayName} 原生上下文整理`
+              : "正在理解任务",
             abortSessionId: session.id,
           }),
           hasThread,
@@ -365,10 +523,12 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
         const snapshot = progress.snapshot();
         cardUpdater.push(
           buildTaskCard({
-            title: cliAdapter.displayName,
+            title: taskCardTitle,
             status: "running",
-            detail: snapshot.current,
-            progress: snapshot,
+            detail: isCompacting
+              ? `正在调用 ${cliAdapter.displayName} 原生上下文整理`
+              : snapshot.current,
+            ...(!isCompacting ? { progress: snapshot } : {}),
             abortSessionId: session.id,
           }),
         );
@@ -388,45 +548,70 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
       });
 
       // 让事件回调尽快返回，CLI 在后台继续执行。
-      void executeCli(
-        cliAdapter,
-        prompt,
-        session.workspaceDir,
-        session.cliSessionId,
-        run.signal,
-        (event) => {
-          sessionIdTracker.accept(event);
-          if (
-            event.type !== "tool_start" &&
-            event.type !== "tool_end" &&
-            event.type !== "context"
-          )
-            return;
-          progress.accept(event);
-          renderProgress();
-        },
-      )
+      const execution = isCompacting
+        ? compactCliSession({
+            adapter: cliAdapter,
+            sessionId: session.cliSessionId!,
+            cwd: session.workspaceDir,
+            instructions: compactCommand?.instructions,
+            signal: run.signal,
+          }).then((result) => ({
+            answer: result.message ?? "",
+            sessionId: result.sessionId,
+            stats: undefined,
+          }))
+        : executeCli(
+            cliAdapter,
+            prompt,
+            session.workspaceDir,
+            session.cliSessionId,
+            run.signal,
+            (event) => {
+              sessionIdTracker.accept(event);
+              if (
+                event.type !== "tool_start" &&
+                event.type !== "tool_end" &&
+                event.type !== "context"
+              )
+                return;
+              progress.accept(event);
+              renderProgress();
+            },
+          );
+
+      void execution
         .then(async (result) => {
           clearInterval(progressHeartbeat);
-          if (result.sessionId && result.sessionId !== session.cliSessionId) {
+          if (!isCompacting && result.sessionId) {
             await sessions.setCliSessionId(session.id, result.sessionId);
           }
-          if (result.stats?.contextWindowTokens) {
+          if (!isCompacting && result.stats?.contextWindowTokens) {
             contextWindows.set(session.id, result.stats.contextWindowTokens);
           }
           const snapshot = progress.snapshot();
           await cardUpdater.finish(
-            buildTaskCard({
-              title: cliAdapter.displayName,
-              status: "success",
-              detail: "执行完成",
-              progress: snapshot,
-              answer: result.answer,
-              stats: result.stats,
-              recipientOpenId: msg.senderOpenId,
-            }),
+            isCompacting
+              ? buildSessionNoticeCard({
+                  title: result.answer ? "暂时无需整理" : "上下文已整理",
+                  template: result.answer ? "grey" : "green",
+                  detail:
+                    result.answer ||
+                    [
+                      `${cliAdapter.displayName} 已在当前 CLI 会话内完成原生压缩。`,
+                      "CLI 会话 ID 保持不变，下一条任务会继续使用整理后的上下文。",
+                    ].join("\n\n"),
+                })
+              : buildTaskCard({
+                  title: taskCardTitle,
+                  status: "success",
+                  detail: "执行完成",
+                  progress: snapshot,
+                  answer: result.answer,
+                  stats: result.stats,
+                  recipientOpenId: msg.senderOpenId,
+                }),
           );
-          if (answerNeedsContinuation(result.answer)) {
+          if (!isCompacting && answerNeedsContinuation(result.answer)) {
             for (const chunk of splitLongText(
               answerContinuation(result.answer),
             )) {
@@ -443,12 +628,14 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
             console.log("[CLI] 任务已取消");
             await cardUpdater.finish(
               buildTaskCard({
-                title: cliAdapter.displayName,
+                title: taskCardTitle,
                 status: "cancelled",
                 detail:
                   activeRun.cancelMode === "close"
                     ? "本次任务已停止，当前会话已经关闭。"
-                    : "本次任务已停止。你可以继续在当前话题里提问。",
+                    : isCompacting
+                      ? "整理已停止，当前 CLI 会话没有改变。"
+                      : "本次任务已停止。你可以继续在当前话题里提问。",
                 progress: progress.snapshot(),
               }),
             );
@@ -458,9 +645,11 @@ async function startConfiguredBot(config: BotConfig): Promise<void> {
           console.error("[CLI] 执行失败:", message);
           await cardUpdater.finish(
             buildTaskCard({
-              title: cliAdapter.displayName,
+              title: taskCardTitle,
               status: "failed",
-              detail: "执行没有完成。你可以调整指令后，在当前话题里重试。",
+              detail: isCompacting
+                ? "上下文整理失败，当前 CLI 会话没有改变。"
+                : "执行没有完成。你可以调整指令后，在当前话题里重试。",
               technicalDetail: message,
               progress: progress.snapshot(),
             }),

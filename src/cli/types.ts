@@ -1,4 +1,4 @@
-export const CLI_IDS = ["claude", "codex", "dsh"] as const;
+export const CLI_IDS = ["claude", "codex"] as const;
 
 export type CliId = (typeof CLI_IDS)[number];
 
@@ -15,6 +15,20 @@ export function promptInputForPlatform(
   return platform === "win32" ? "stdin" : "argument";
 }
 
+export type CliCompactPlan =
+  | {
+      protocol: "claude-stream-json";
+      command: string;
+      args: string[];
+      prompt: string;
+    }
+  | {
+      protocol: "codex-app-server";
+      command: string;
+      args: string[];
+      sessionId: string;
+    };
+
 export interface CliRunStats {
   durationMs?: number;
   turns?: number;
@@ -26,6 +40,13 @@ export interface CliRunStats {
   contextUsedTokens?: number;
   contextWindowTokens?: number;
 }
+
+export interface CliSessionSummary {
+  id: string;
+  title: string;
+  updatedAt: string;
+}
+
 export type CliEvent =
   | { type: "session"; sessionId: string }
   | {
@@ -56,6 +77,7 @@ export interface CliAdapter {
     sessionId: string,
     promptInput: CliPromptInput,
   ): string[];
+  buildCompactPlan(sessionId: string, instructions?: string): CliCompactPlan;
   parseEvents(line: string): CliEvent[];
 }
 

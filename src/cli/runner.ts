@@ -42,7 +42,7 @@ export function runCli(options: RunCliOptions): Promise<CliRunResult> {
       signal,
       stdio: ["pipe", "pipe", "pipe"],
     });
-    // spawn 的 signal 选项只杀直接子进程（cmd 外壳），Windows 下 claude/codex/dsh 子进程会变孤儿；
+    // spawn 的 signal 选项只杀直接子进程（cmd 外壳），Windows 下 claude/codex 子进程会变孤儿；
     // 额外监听 abort 用 killCli 连进程树一起清。
     signal?.addEventListener("abort", () => killCli(child), { once: true });
     const lines = createInterface({ input: child.stdout });
